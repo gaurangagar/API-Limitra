@@ -9,6 +9,10 @@ const violations = new Map();
 
 const MAX_LOGS = 10_000;
 
+function genId() {
+  return uuidv4().replace(/-/g, "").slice(0, 24);
+}
+
 // ─── User Store ─────────────────────────────────────────────────────────────
 const UserStore = {
   async create({ username, email, password, role = "admin" }) {
@@ -348,7 +352,7 @@ function runAggregate(pipeline) {
         if (typeof g._id === "string" && g._id.startsWith("{")) {
           try {
             result._id = JSON.parse(g._id);
-          } catch {}
+          } catch { }
         }
 
         return result;

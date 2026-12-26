@@ -11,7 +11,7 @@ const createClient = () => {
     console.log("Redis skipped (memory-only mode)");
     client = {
       _stub: true,
-      on: () => {},
+      on: () => { },
       get: async () => null,
       set: async () => "OK",
       del: async () => 1,
@@ -34,16 +34,10 @@ const createClient = () => {
     ...(redisUrl
       ? {} // ioredis parses the URL automatically
       : {
-          host: process.env.REDIS_HOST || "127.0.0.1",
-          port: parseInt(process.env.REDIS_PORT, 10) || 6379,
-        }),
-    retryStrategy: (times) => {
-      if (times > 10) {
-        console.error("❌ Redis: max reconnection attempts reached");
-        return null;
-      }
-      return Math.min(times * 200, 5000);
-    },
+        host: process.env.REDIS_HOST || "127.0.0.1",
+        port: parseInt(process.env.REDIS_PORT, 10) || 6379,
+      }),
+    retryStrategy: (times) => Math.min(times * 200, 5000),
     maxRetriesPerRequest: 3,
     enableReadyCheck: true,
     lazyConnect: false,

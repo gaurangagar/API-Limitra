@@ -1,13 +1,22 @@
 const dotenv = require("dotenv");
 const http = require("http");
+const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
 
 // Load environment variables before importing application configuration.
 dotenv.config();
 
+if (!process.env.JWT_SECRET) {
+  console.error("Missing required environment variable: JWT_SECRET");
+  process.exit(1);
+}
+
 // Import the Express application and external service connections.
 const app = require("./app");
 const connectDB = require("./config/db");
+const { getMongoStatus } = require("./config/db");
+const User = require("./models/user.model");
+const { UserStore } = require("./services/memoryStore.service");
 const { getClient } = require("./services/redisClient.service");
 
 // Read the server port from environment variables.
@@ -27,6 +36,41 @@ const io = new Server(server, {
 
 // Make the Socket.IO instance accessible throughout the Express application.
 app.set("io", io);
+
+// Authenticate Socket.IO connections and restrict access to admins.
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token) {
+      return next(new Error("Authentication required"));
+    }
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    let user;
+    if (getMongoStatus()) {
+      user = await User.findById(decoded.id);
+    } else {
+      user = await UserStore.findById(decoded.id);
+    }
+
+    if (!user) {
+      return next(new Error("User not found"));
+    }
+
+    if (user.role !== "admin") {
+      return next(new Error("Insufficient permissions"));
+    }
+
+    socket.user = user;
+    next();
+  } catch (err) {
+    if (err.name === "TokenExpiredError") {
+      return next(new Error("Token expired"));
+    }
+    return next(new Error("Invalid token"));
+  }
+});
 
 // Handle new dashboard client connections and their disconnections.
 io.on("connection", (socket) => {

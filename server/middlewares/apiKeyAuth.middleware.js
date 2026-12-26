@@ -1,5 +1,5 @@
 const { getMongoStatus } = require("../config/db");
-const apiKey = require("../models/apiKey.model");
+const ApiKey = require("../models/apiKey.model");
 const { ApiKeyStore } = require("../services/memoryStore.service");
 
 async function apiKeyAuth(req, res, next) {
@@ -36,18 +36,21 @@ async function apiKeyAuth(req, res, next) {
       ApiKey.updateOne(
         { _id: apiKey._id },
         { $inc: { requestCount: 1 } },
-      ).catch(() => {});
+      ).catch(() => { });
     } else {
       ApiKeyStore.findByIdAndUpdate(apiKey._id, {
         $inc: { requestCount: 1 },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     next();
   } catch (err) {
-    // On DB failure, allow request with default limits
     console.error("API key auth error:", err.message);
-    next();
+    return res.status(503).json({
+      success: false,
+      data: null,
+      error: "API key verification temporarily unavailable",
+    });
   }
 }
 

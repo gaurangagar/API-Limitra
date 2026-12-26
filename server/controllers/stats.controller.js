@@ -9,9 +9,41 @@ const { BlockedStore } = require("../services/memoryStore.service");
 
 function getLogStore() {
   if (getMongoStatus()) {
-    return require("../models/RequestLog");
+    return require("../models/requestLog.model");
   }
-  return require("../services/memoryStore").RequestLogStore;
+  return require("../services/memoryStore.service").RequestLogStore;
+}
+
+async function scanBlockedKeys(redis) {
+  const keys = new Set();
+  let cursor = "0";
+  do {
+    const [nextCursor, batch] = await redis.scan(
+      cursor,
+      "MATCH",
+      "ratelimit:blocked:*",
+      "COUNT",
+      100,
+    );
+    cursor = nextCursor;
+    for (const key of batch) {
+      keys.add(key);
+    }
+  } while (cursor !== "0");
+  return Array.from(keys);
+}
+
+async function countBlocked() {
+  if (getConnectionStatus()) {
+    try {
+      const redis = getClient();
+      const keys = await scanBlockedKeys(redis);
+      return keys.length;
+    } catch {
+      return 0;
+    }
+  }
+  return BlockedStore.count();
 }
 
 async function getStats(req, res) {
@@ -85,16 +117,7 @@ async function getStats(req, res) {
     ]);
 
     // Count currently blocked users
-    let blockedUsersCount = 0;
-    if (getConnectionStatus()) {
-      try {
-        const redis = getClient();
-        const keys = await redis.keys("ratelimit:blocked:*");
-        blockedUsersCount = keys.length;
-      } catch {}
-    } else {
-      blockedUsersCount = BlockedStore.count();
-    }
+    const blockedUsersCount = await countBlocked();
 
     const statusMap = {};
     statusBreakdown.forEach((s) => {
@@ -170,7 +193,7 @@ async function getTopUsers(req, res) {
               isCurrentlyBlocked = true;
               blockTTL = ttl;
             }
-          } catch {}
+          } catch { }
         } else {
           const ttl = BlockedStore.getTTL(identifier);
           if (ttl > 0) {
@@ -269,7 +292,6 @@ async function unblockUser(req, res) {
       const redis = getClient();
       await redis.del(`ratelimit:blocked:${identifier}`);
     } else {
-      const { BlockedStore } = require("../services/memoryStore");
       BlockedStore.unblock(identifier);
     }
 
@@ -295,7 +317,7 @@ async function getBlockedUsers(req, res) {
   try {
     if (getConnectionStatus()) {
       const redis = getClient();
-      const keys = await redis.keys("ratelimit:blocked:*");
+      const keys = await scanBlockedKeys(redis);
 
       const blockedUsers = await Promise.all(
         keys.map(async (key) => {
@@ -412,8 +434,21 @@ async function exportLogs(req, res) {
       "timestamp",
     ];
 
+    const sanitizedLogs = logs.map((log) => {
+      const sanitized = { ...log };
+      for (const field of fields) {
+        if (
+          typeof sanitized[field] === "string" &&
+          /^[=+\-@]/.test(sanitized[field])
+        ) {
+          sanitized[field] = `'${sanitized[field]}`;
+        }
+      }
+      return sanitized;
+    });
+
     const parser = new Parser({ fields });
-    const csv = parser.parse(logs);
+    const csv = parser.parse(sanitizedLogs);
 
     res.setHeader("Content-Type", "text/csv");
     res.setHeader(
@@ -481,4 +516,5 @@ module.exports = {
   getLogs,
   exportLogs,
   getAlerts,
+  countBlocked,
 };

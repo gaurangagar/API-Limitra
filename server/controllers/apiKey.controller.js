@@ -86,7 +86,7 @@ async function revokeKey(req, res) {
       key = await ApiKey.findByIdAndUpdate(
         req.params.id,
         { active: false },
-        { new: true },
+        { returnDocument: "after" },
       );
     } else {
       key = await ApiKeyStore.findByIdAndUpdate(req.params.id, {

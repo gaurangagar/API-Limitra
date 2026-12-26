@@ -9,6 +9,8 @@ const connectDB = require("./config/db");
 const { getClient } = require("./services/redisClient.service");
 const { createRateLimiter } = require("./middlewares/rateLimiter.middleware");
 const apiKeyAuth = require("./middlewares/apiKeyAuth.middleware");
+const { getMongoStatus } = require("./config/db");
+const { countBlocked } = require("./controllers/stats.controller");
 
 // Load environment variables from the .env file.
 dotenv.config();
@@ -24,7 +26,7 @@ const usersRouter = require("./routes/users.routes");
 const app = express();
 
 // Configure proxy handling for deployments behind a reverse proxy.
-app.set("trust proxy", 1);
+app.set("trust proxy", Number(process.env.TRUST_PROXY) || 0);
 
 // Configure the default rate-limiting settings.
 const algorithm = process.env.ALGORITHM || "sliding-window";
@@ -41,8 +43,8 @@ app.use(
 );
 
 // Register security, logging, and request-parsing middleware.
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(morgan("dev"));
 app.use(
   helmet({
@@ -122,12 +124,10 @@ const statsInterval = setInterval(async () => {
   }
 
   try {
-    const { getMongoStatus } = require("./config/db");
-
     // Select MongoDB or in-memory request storage based on database availability.
     const LogStore = getMongoStatus()
-      ? require("./models/RequestLog")
-      : require("./services/memoryStore").RequestLogStore;
+      ? require("./models/requestLog.model")
+      : require("./services/memoryStore.service").RequestLogStore;
 
     const now = new Date();
     const oneMinuteAgo = new Date(now.getTime() - 60_000);
@@ -147,8 +147,7 @@ const statsInterval = setInterval(async () => {
     ]);
 
     // Retrieve the current number of blocked users.
-    const { BlockedStore } = require("./services/memoryStore");
-    const blocked = await BlockedStore.count();
+    const blocked = await countBlocked();
 
     // Send the latest statistics to all connected dashboard clients.
     io.emit("stats-update", {

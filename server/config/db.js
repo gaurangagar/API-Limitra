@@ -3,9 +3,14 @@ const mongoose = require("mongoose");
 let isConnected = false;
 
 const connectDB = async () => {
-  if (!process.env.MONGODB_URI || process.env.NO_DB === "true") {
+  if (process.env.NO_DB === "true") {
     console.log("Running in memory-only mode (no MongoDB)");
     return;
+  }
+
+  if (!process.env.MONGO_URI) {
+    console.error("Missing required environment variable: MONGO_URI");
+    process.exit(1);
   }
 
   try {
@@ -17,6 +22,7 @@ const connectDB = async () => {
     console.log(`MongoDB Connected: ${conn.connection.host}`);
   } catch (error) {
     console.error("MongoDB connection failed:", error.message);
+    process.exit(1);
   }
 };
 

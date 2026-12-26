@@ -1,8 +1,17 @@
+const {
+  getClient,
+  getConnectionStatus,
+} = require("../services/redisClient.service");
+const { getMongoStatus } = require("../config/db");
+const { BlockedStore } = require("../services/memoryStore.service");
+const { ViolationStore } = require("../services/memoryStore.service");
+const RequestLog = require("../models/requestLog.model");
+const { RequestLogStore } = require("../services/memoryStore.service");
 
 // ─── Plan-based Limits ──────────────────────────────────────────────────────
 const PLANS = {
-  free: { limit: 100, window: 60 },
-  pro: { limit: 1000, window: 60 },
+  free: { limit: parseInt(process.env.FREE_TIER_LIMIT, 10) || 100, window: 60 },
+  pro: { limit: parseInt(process.env.PRO_TIER_LIMIT, 10) || 1000, window: 60 },
   enterprise: { limit: Infinity, window: 60 },
 };
 
@@ -22,8 +31,6 @@ setInterval(() => {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function getClientIP(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (forwarded) return forwarded.split(",")[0].trim();
   return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
@@ -75,7 +82,7 @@ async function tokenBucket(identifier, maxTokens, refillRate, windowSec) {
     maxTokens,
     refillRate,
     now,
-    windowSec * 2
+    windowSec * 2,
   );
 
   return {
@@ -126,7 +133,7 @@ async function slidingWindow(identifier, limit, windowSec) {
     now,
     windowSec,
     limit,
-    uniqueId
+    uniqueId,
   );
 
   return {
@@ -172,7 +179,7 @@ async function isBlocked(identifier) {
       const ttl = await redis.ttl(`ratelimit:blocked:${identifier}`);
       return ttl > 0 ? ttl : false;
     }
-    const { BlockedStore } = require("../services/memoryStore");
+
     const ttl = BlockedStore.getTTL(identifier);
     return ttl > 0 ? ttl : false;
   } catch {
@@ -185,10 +192,15 @@ async function blockUser(identifier, durationMin) {
     if (getConnectionStatus()) {
       const redis = getClient();
       const durationSec = durationMin * 60;
-      await redis.set(`ratelimit:blocked:${identifier}`, "1", "EX", durationSec);
+      await redis.set(
+        `ratelimit:blocked:${identifier}`,
+        "1",
+        "EX",
+        durationSec,
+      );
       return true;
     }
-    const { BlockedStore } = require("../services/memoryStore");
+
     return BlockedStore.block(identifier, durationMin);
   } catch {
     return false;
@@ -213,7 +225,6 @@ async function trackViolation(identifier, blockDurationMin) {
       return false;
     }
 
-    const { ViolationStore } = require("../services/memoryStore");
     const count = ViolationStore.increment(identifier);
     if (count >= 5) {
       await blockUser(identifier, blockDurationMin);
@@ -236,24 +247,23 @@ function logRequest(req, statusCode, blocked, algorithm) {
     latency: Date.now() - (req._startTime || Date.now()),
     algorithm,
     blocked,
-    apiKey: req.apiKey || null,
+    apiKey: req.apiKey ? String(req.apiKey).slice(-4) : null,
     userAgent: req.headers["user-agent"] || null,
     timestamp: new Date(),
   };
 
   // Persist to the appropriate store (non-blocking)
   if (getMongoStatus()) {
-    const RequestLog = require("../models/RequestLog");
-    RequestLog.create(logEntry).catch(() => {});
+    RequestLog.create(logEntry).catch(() => { });
   } else {
-    const { RequestLogStore } = require("../services/memoryStore");
-    RequestLogStore.create(logEntry).catch(() => {});
+    RequestLogStore.create(logEntry).catch(() => { });
   }
 
   // Emit to Socket.io if available
   const io = req.app.get("io");
   if (io) {
-    io.emit("new-request", logEntry);
+    const { apiKey, ...publicLogEntry } = logEntry;
+    io.emit("new-request", publicLogEntry);
   }
 }
 
@@ -274,8 +284,6 @@ function createRateLimiter(options = {}) {
     windowSec = parseInt(process.env.DEFAULT_WINDOW_SECONDS, 10) || 60,
     blockDuration = parseInt(process.env.BLOCK_DURATION_MINUTES, 10) || 10,
   } = options;
-
-  const refillRate = limit / windowSec;
 
   return async (req, res, next) => {
     req._startTime = Date.now();
@@ -306,7 +314,8 @@ function createRateLimiter(options = {}) {
     // 2. Determine plan-based rate limit
     const tier = req.apiKeyTier || "free";
     const plan = PLANS[tier] || PLANS.free;
-    const effectiveLimit = plan.limit === Infinity ? Infinity : (plan.limit || limit);
+    const effectiveLimit =
+      plan.limit === Infinity ? Infinity : plan.limit || limit;
 
     // Enterprise gets unlimited
     if (effectiveLimit === Infinity) {
@@ -322,11 +331,12 @@ function createRateLimiter(options = {}) {
       if (!getConnectionStatus()) {
         result = slidingWindowMemory(identifier, effectiveLimit, windowSec);
       } else if (algorithm === "token-bucket") {
+        const refillRate = effectiveLimit / windowSec;
         result = await tokenBucket(
           identifier,
           effectiveLimit,
           refillRate,
-          windowSec
+          windowSec,
         );
       } else {
         result = await slidingWindow(identifier, effectiveLimit, windowSec);
