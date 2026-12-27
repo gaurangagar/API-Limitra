@@ -16,6 +16,7 @@ Built with Node.js, Express, Redis, MongoDB and Socket.IO. This repository conta
   | Enterprise | Unlimited |
 
 - Blocks a client for 10 minutes after 5 rejected requests. The violation counter resets after 5 minutes without a new one.
+- API keys are stored as SHA-256 hashes, and the full key is returned when it is generated.
 - JWT login with `admin` and `viewer` roles. Management routes and the Socket.IO feed are admin only.
 - Request logs, traffic stats, alerts and CSV export. Logs in MongoDB are deleted after 30 days.
 
@@ -117,10 +118,10 @@ Measured on one laptop (AMD Ryzen 5 7520U, 8 threads, 7 GB RAM, Node 26.13.1), w
 
 | Setup | Requests/sec | p50 | p99 | Failed |
 |---|---|---|---|---|
-| Limit check on (Pro key with a very high limit) | 373 | 128 ms | 250 ms | 0 |
-| Limit check skipped (Enterprise key) | 410 | 114 ms | 222 ms | 0 |
+| Limit check on (Pro key with a very high limit) | 330 | 143 ms | 293 ms | 0 |
+| Limit check skipped (Enterprise key) | 397 | 120 ms | 254 ms | 0 |
 
-Runs varied between 309 and 419 requests/sec, so the gap between the two rows is within the noise.
+Runs varied between 261 and 407 requests/sec. With the limit check on, median throughput was lower in this test.
 
 To run it yourself, with MongoDB and Redis running:
 
@@ -129,8 +130,17 @@ npm i --no-save autocannon@7.15.0
 node benchmark/measure.js
 ```
 
+## Automated tests
+
+With Redis running:
+
+```bash
+npm test
+```
+
+The 16 tests cover both algorithms under concurrent requests, blocking on the 5th violation, rejection of invalid and revoked API keys, and role-based access for viewers.
+
 ## Known limitations
 
 - If Redis goes down, each instance falls back to its own in-memory sliding window, so the limit is no longer shared.
 - The login limit is kept in each instance's memory.
-- There is no automated test suite.

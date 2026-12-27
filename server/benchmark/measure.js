@@ -12,7 +12,7 @@ const SECONDS = Number(process.env.SECONDS) || 20;
 const env = {
   ...process.env,
   NO_DB: "false",
-  MONGO_URI: process.env.BENCH_MONGO_URI || "mongodb://127.0.0.1:27017/api_limitra_bench",
+  MONGO_URI: process.env.BENCH_MONGO_URI || "mongodb://127.0.0.1:27017/api_limitra",
   REDIS_URL: process.env.BENCH_REDIS_URL || "redis://127.0.0.1:6379/15",
   JWT_SECRET: "benchmark-only-secret",
   ADMIN_EMAIL: `bench${Date.now()}@example.com`,
