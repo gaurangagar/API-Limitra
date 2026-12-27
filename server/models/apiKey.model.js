@@ -2,11 +2,18 @@ const mongoose = require("mongoose");
 
 const apiKeySchema = new mongoose.Schema(
   {
-    key: {
+    keyHash: {
       type: String,
       required: true,
       unique: true,
       index: true,
+      select: false,
+    },
+    keyLast4: {
+      type: String,
+      required: true,
+      minlength: 4,
+      maxlength: 4,
     },
     name: {
       type: String,

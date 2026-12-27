@@ -1,8 +1,8 @@
 const { v4: uuidv4 } = require("uuid");
-const bcrypt = require("bcryptjs");
 const { getMongoStatus } = require("../config/db");
 const ApiKey = require("../models/apiKey.model");
 const { ApiKeyStore } = require("../services/memoryStore.service");
+const { hashApiKey } = require("../utils/apiKey");
 
 async function generateKey(req, res) {
   try {
@@ -21,19 +21,23 @@ async function generateKey(req, res) {
 
     // Generate key with tier prefix
     const rawKey = `rg_${keyTier}_${uuidv4().replace(/-/g, "")}`;
+    const keyHash = hashApiKey(rawKey);
+    const keyLast4 = rawKey.slice(-4);
 
     let apiKey;
 
     if (getMongoStatus()) {
       apiKey = await ApiKey.create({
-        key: rawKey,
+        keyHash,
+        keyLast4,
         name,
         userId,
         tier: keyTier,
       });
     } else {
       apiKey = await ApiKeyStore.create({
-        key: rawKey,
+        keyHash,
+        keyLast4,
         name,
         userId,
         tier: keyTier,
@@ -44,7 +48,8 @@ async function generateKey(req, res) {
       success: true,
       data: {
         id: apiKey._id,
-        key: apiKey.key,
+        key: rawKey,
+        keyLast4: apiKey.keyLast4,
         name: apiKey.name,
         tier: apiKey.tier,
         userId: apiKey.userId,
@@ -64,7 +69,9 @@ async function listKeys(req, res) {
     let keys;
 
     if (getMongoStatus()) {
-      keys = await ApiKey.find().select("-__v").sort({ createdAt: -1 });
+      keys = await ApiKey.find()
+        .select("-keyHash -__v")
+        .sort({ createdAt: -1 });
     } else {
       keys = await ApiKeyStore.findSorted();
     }
@@ -87,7 +94,7 @@ async function revokeKey(req, res) {
         req.params.id,
         { active: false },
         { returnDocument: "after" },
-      );
+      ).select("-keyHash");
     } else {
       key = await ApiKeyStore.findByIdAndUpdate(req.params.id, {
         active: false,

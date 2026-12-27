@@ -83,12 +83,26 @@ const UserStore = {
 };
 
 // ─── ApiKey Store ───────────────────────────────────────────────────────────
+function sanitizeApiKey(record) {
+  if (!record) return null;
+  const { keyHash, ...safe } = record;
+  return safe;
+}
+
 const ApiKeyStore = {
-  async create({ key, name, userId, tier = "free" }) {
+  async create({ keyHash, keyLast4, name, userId, tier = "free" }) {
+    for (const k of apiKeys.values()) {
+      if (k.keyHash === keyHash) {
+        const err = new Error("API key hash already exists");
+        err.code = 11000;
+        throw err;
+      }
+    }
     const id = genId();
     const apiKey = {
       _id: id,
-      key,
+      keyHash,
+      keyLast4,
       name,
       userId,
       tier,
@@ -98,7 +112,7 @@ const ApiKeyStore = {
       updatedAt: new Date(),
     };
     apiKeys.set(id, apiKey);
-    return apiKey;
+    return sanitizeApiKey(apiKey);
   },
 
   async findOne(query) {
@@ -106,14 +120,14 @@ const ApiKeyStore = {
       const match = Object.entries(query).every(
         ([field, val]) => k[field] === val
       );
-      if (match) return { ...k };
+      if (match) return sanitizeApiKey(k);
     }
     return null;
   },
 
   async find() {
     const all = Array.from(apiKeys.values())
-      .map((k) => ({ ...k }))
+      .map(sanitizeApiKey)
       .sort((a, b) => b.createdAt - a.createdAt);
     return {
       select: () => ({
@@ -124,7 +138,7 @@ const ApiKeyStore = {
 
   async findSorted() {
     return Array.from(apiKeys.values())
-      .map((k) => ({ ...k }))
+      .map(sanitizeApiKey)
       .sort((a, b) => b.createdAt - a.createdAt);
   },
 
@@ -139,7 +153,7 @@ const ApiKeyStore = {
       Object.assign(k, update);
     }
     k.updatedAt = new Date();
-    return { ...k };
+    return sanitizeApiKey(k);
   },
 
   async updateOne(query, update) {

@@ -1,21 +1,32 @@
 const { getMongoStatus } = require("../config/db");
 const ApiKey = require("../models/apiKey.model");
 const { ApiKeyStore } = require("../services/memoryStore.service");
+const { hashApiKey } = require("../utils/apiKey");
 
 async function apiKeyAuth(req, res, next) {
-  const key = req.headers["x-api-key"];
+  const rawKey = req.headers["x-api-key"];
 
-  if (!key) {
+  if (!rawKey) {
     return next();
   }
+
+  if (typeof rawKey !== "string") {
+    return res.status(401).json({
+      success: false,
+      data: null,
+      error: "Invalid or inactive API key",
+    });
+  }
+
+  const keyHash = hashApiKey(rawKey);
 
   try {
     let apiKey;
 
     if (getMongoStatus()) {
-      apiKey = await ApiKey.findOne({ key, active: true });
+      apiKey = await ApiKey.findOne({ keyHash, active: true });
     } else {
-      apiKey = await ApiKeyStore.findOne({ key, active: true });
+      apiKey = await ApiKeyStore.findOne({ keyHash, active: true });
     }
 
     if (!apiKey) {
@@ -26,8 +37,8 @@ async function apiKeyAuth(req, res, next) {
       });
     }
 
-    // Attach tier and userId to the request
-    req.apiKey = apiKey.key;
+    // Attach only the last 4 characters, tier, and userId to the request
+    req.apiKey = apiKey.keyLast4;
     req.apiKeyTier = apiKey.tier;
     req.userId = apiKey.userId;
 
