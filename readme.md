@@ -132,8 +132,5 @@ node benchmark/measure.js
 ## Known limitations
 
 - If Redis goes down, each instance falls back to its own in-memory sliding window, so the limit is no longer shared.
-- `avgLatency` in the live `stats-update` event is always 0. `GET /api/stats` calculates it.
-- `DEFAULT_RATE_LIMIT` and `JWT_EXPIRES_IN` appear in `.env.example` but have no effect. Tokens last 24 hours.
-- A request body over 100 KB is rejected with `500` when it should be `413`.
 - The login limit is kept in each instance's memory.
 - There is no automated test suite.

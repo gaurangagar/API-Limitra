@@ -273,14 +273,12 @@ function logRequest(req, statusCode, blocked, algorithm) {
  *
  * @param {Object} options
  * @param {"token-bucket"|"sliding-window"} options.algorithm
- * @param {number} options.limit         – max requests per window
  * @param {number} options.windowSec     – window size in seconds
  * @param {number} options.blockDuration – auto-block duration in minutes
  */
 function createRateLimiter(options = {}) {
   const {
     algorithm = process.env.ALGORITHM || "sliding-window",
-    limit = parseInt(process.env.DEFAULT_RATE_LIMIT, 10) || 100,
     windowSec = parseInt(process.env.DEFAULT_WINDOW_SECONDS, 10) || 60,
     blockDuration = parseInt(process.env.BLOCK_DURATION_MINUTES, 10) || 10,
   } = options;
@@ -314,8 +312,7 @@ function createRateLimiter(options = {}) {
     // 2. Determine plan-based rate limit
     const tier = req.apiKeyTier || "free";
     const plan = PLANS[tier] || PLANS.free;
-    const effectiveLimit =
-      plan.limit === Infinity ? Infinity : plan.limit || limit;
+    const effectiveLimit = plan.limit;
 
     // Enterprise gets unlimited
     if (effectiveLimit === Infinity) {

@@ -30,7 +30,6 @@ app.set("trust proxy", Number(process.env.TRUST_PROXY) || 0);
 
 // Configure the default rate-limiting settings.
 const algorithm = process.env.ALGORITHM || "sliding-window";
-const defaultLimit = parseInt(process.env.DEFAULT_RATE_LIMIT, 10) || 100;
 const defaultWindow = parseInt(process.env.DEFAULT_WINDOW_SECONDS, 10) || 60;
 
 // Configure CORS before registering routes so browsers can access the API.
@@ -61,7 +60,6 @@ app.use(
   "/api/protected",
   createRateLimiter({
     algorithm,
-    limit: defaultLimit,
     windowSec: defaultWindow,
   }),
 );
@@ -71,7 +69,6 @@ app.use(
   "/api/tb",
   createRateLimiter({
     algorithm: "token-bucket",
-    limit: defaultLimit,
     windowSec: defaultWindow,
   }),
 );
@@ -133,8 +130,8 @@ const statsInterval = setInterval(async () => {
     const oneMinuteAgo = new Date(now.getTime() - 60_000);
     const oneHourAgo = new Date(now.getTime() - 3_600_000);
 
-    // Fetch request counts and unique active IP addresses concurrently.
-    const [rpm, rph, activeIPs] = await Promise.all([
+    // Fetch request counts, unique active IP addresses, and average latency concurrently.
+    const [rpm, rph, activeIPs, avgLatencyResult] = await Promise.all([
       LogStore.countDocuments({
         timestamp: { $gte: oneMinuteAgo },
       }),
@@ -144,7 +141,16 @@ const statsInterval = setInterval(async () => {
       LogStore.distinct("ip", {
         timestamp: { $gte: oneHourAgo },
       }),
+      LogStore.aggregate([
+        { $match: { timestamp: { $gte: oneHourAgo } } },
+        { $group: { _id: null, avgLatency: { $avg: "$latency" } } },
+      ]),
     ]);
+
+    const avgLatency =
+      avgLatencyResult.length > 0
+        ? Math.round(avgLatencyResult[0].avgLatency || 0)
+        : 0;
 
     // Retrieve the current number of blocked users.
     const blocked = await countBlocked();
@@ -155,7 +161,7 @@ const statsInterval = setInterval(async () => {
       rph,
       blocked,
       activeUsers: activeIPs.length,
-      avgLatency: 0,
+      avgLatency,
     });
   } catch (err) {
     // Prevent a failed statistics query from affecting the API server.
@@ -177,6 +183,25 @@ app.use((req, res) => {
 
 // Handle errors passed through Express middleware and route handlers.
 app.use((err, req, res, _next) => {
+  const status = err.status || err.statusCode;
+
+  if (err.type === "entity.too.large" || status === 413) {
+    return res.status(413).json({
+      success: false,
+      data: null,
+      error: "Request body too large",
+    });
+  }
+
+  if (Number.isInteger(status) && status >= 400 && status < 500) {
+    return res.status(status).json({
+      success: false,
+      data: null,
+      error:
+        err.expose !== false && err.message ? err.message : "Bad request",
+    });
+  }
+
   console.error("Unhandled error:", err);
 
   res.status(500).json({
